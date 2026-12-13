@@ -759,6 +759,38 @@ def test_nested_coverage_keeps_measuring_busy_threads() -> None:
     assert after_resume.__code__.co_firstlineno + 1 in lines
 
 
+def test_nested_coverage_stopped_on_another_thread() -> None:
+    # A nested Coverage can be stopped on a different thread than it was
+    # started on.  Resuming the outer Coverage has to undo however each tracer
+    # was paused, not decide again from the thread that's resuming.  The
+    # worker's tracer was only paused, so it records again; the main thread
+    # stays unmeasured, as it already did before the pause/resume split.
+    started = threading.Event()
+
+    def after_resume() -> str:  # pragma: nested
+        return "after"
+
+    def worker(inner: coverage.Coverage) -> None:  # pragma: nested
+        started.wait(10)
+        inner.stop()
+        after_resume()
+
+    outer = coverage.Coverage(data_file=None, include=[__file__])
+    # The main thread's outer tracer was replaced by the inner one, and the
+    # worker can't put it back, so PyTracer warns when the outer one stops.
+    outer.set_option("run:disable_warnings", ["trace-changed"])
+    with outer.collect():
+        inner = coverage.Coverage(data_file=None, include=["no_such_file.py"])
+        t = threading.Thread(target=worker, args=(inner,))
+        t.start()
+        inner.start()
+        started.set()
+        t.join()
+
+    lines = set(outer.get_data().lines(abs_file(__file__)) or ())
+    assert after_resume.__code__.co_firstlineno + 1 in lines
+
+
 def test_thread_safe_save_data(tmp_path: pathlib.Path) -> None:
     # Non-regression test for: https://github.com/coveragepy/coveragepy/issues/581
 

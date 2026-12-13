@@ -406,8 +406,14 @@ class PyTracer(Tracer):
             self.stop()
 
     def resume(self) -> None:
-        """Start recording data again after `pause`."""
-        if self._on_other_thread():
+        """Start recording data again after `pause`.
+
+        Undo what `pause` did, which needn't match the thread we're on now:
+        a nested Coverage can be stopped on a different thread than it was
+        started on.
+
+        """
+        if self.paused:
             self.paused = False
         else:
             self.start()

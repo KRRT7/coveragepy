@@ -1062,10 +1062,13 @@ CTracer_pause(CTracer *self, PyObject *args_unused)
     return CTracer_stop(self, args_unused);
 }
 
+/* Undo what pause did, which needn't match the thread we're on now: a nested
+   Coverage can be stopped on a different thread than it was started on.
+   */
 static PyObject *
 CTracer_resume(CTracer *self, PyObject *args_unused)
 {
-    if (self->thread_id != 0 && self->thread_id != PyThread_get_thread_ident()) {
+    if (atomic_load(&self->paused)) {
         atomic_store(&self->paused, FALSE);
         Py_RETURN_NONE;
     }
