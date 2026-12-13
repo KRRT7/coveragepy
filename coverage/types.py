@@ -108,6 +108,14 @@ class Tracer(Protocol):
         """Stop this tracer."""
         ...
 
+    def pause(self) -> None:
+        """Stop recording data, but be ready to `resume`."""
+        ...
+
+    def resume(self) -> None:
+        """Start recording data again after `pause`."""
+        ...
+
     def activity(self) -> bool:
         """Has there been any activity?"""
         ...

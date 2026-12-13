@@ -308,6 +308,15 @@ class SysMonitor(Tracer):
             else:
                 log("==== Duplicate code objects: none")
 
+    def pause(self) -> None:
+        """Stop recording data, but be ready to `resume`."""
+        # sys.monitoring is process-wide, so stopping works from any thread.
+        self.stop()
+
+    def resume(self) -> None:
+        """Start recording data again after `pause`."""
+        self.start()
+
     @panopticon()
     def post_fork(self) -> None:
         """The process has forked, clean up as needed."""

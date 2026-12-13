@@ -183,6 +183,10 @@ CTracer_record_pair(CTracer *self, int l1, int l2)
     PyObject * packed_obj = NULL;
     uint64 packed = 0;
 
+    if (atomic_load(&self->paused)) {
+        return RET_OK;
+    }
+
     // Conceptually, data is a set of tuples (l1, l2), but that literally
     // making a set of tuples would require us to construct a tuple just to
     // see if we'd already recorded an arc.  On many-times-executed code,
@@ -708,7 +712,7 @@ CTracer_handle_line(CTracer *self, PyFrameObject *frame)
                             goto error;
                         }
                     }
-                    else {
+                    else if (!atomic_load(&self->paused)) {
                         /* Tracing lines: key is simply this_line. */
                         PyObject * this_line = PyLong_FromLong((long)lineno_from);
                         if (this_line == NULL) {
@@ -1043,6 +1047,31 @@ CTracer_stop(CTracer *self, PyObject *args_unused)
     Py_RETURN_NONE;
 }
 
+/* Another thread can't remove our trace function, and nothing could put it
+   back after a resume, so when paused from another thread, keep tracing to
+   stay in step with the frames, but record nothing. On our own thread,
+   pause and resume are stop and start.
+   */
+static PyObject *
+CTracer_pause(CTracer *self, PyObject *args_unused)
+{
+    if (self->thread_id != 0 && self->thread_id != PyThread_get_thread_ident()) {
+        atomic_store(&self->paused, TRUE);
+        Py_RETURN_NONE;
+    }
+    return CTracer_stop(self, args_unused);
+}
+
+static PyObject *
+CTracer_resume(CTracer *self, PyObject *args_unused)
+{
+    if (self->thread_id != 0 && self->thread_id != PyThread_get_thread_ident()) {
+        atomic_store(&self->paused, FALSE);
+        Py_RETURN_NONE;
+    }
+    return CTracer_start(self, args_unused);
+}
+
 static PyObject *
 CTracer_activity(CTracer *self, PyObject *args_unused)
 {
@@ -1134,6 +1163,12 @@ CTracer_methods[] = {
 
     { "stop",       (PyCFunction) CTracer_stop,         METH_VARARGS,
             PyDoc_STR("Stop the tracer") },
+
+    { "pause",      (PyCFunction) CTracer_pause,        METH_VARARGS,
+            PyDoc_STR("Stop recording data, but be ready to resume") },
+
+    { "resume",     (PyCFunction) CTracer_resume,       METH_VARARGS,
+            PyDoc_STR("Start recording data again after pause") },
 
     { "get_stats",  (PyCFunction) CTracer_get_stats,    METH_VARARGS,
             PyDoc_STR("Get statistics about the tracing") },

@@ -1,0 +1,6 @@
+- Fix: when a ``Coverage`` object was started and stopped while another one was
+  measuring a program with threads, a thread that ran any code in the meantime
+  stopped being measured for the rest of the run. Now the outer measurement
+  continues in every thread, closing `issue 2444`_.
+
+.. _issue 2444: https://github.com/coveragepy/coveragepy/issues/2444

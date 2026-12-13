@@ -322,7 +322,7 @@ class Collector:
             f"Expected current collector to be {self!r}, but it's {self._collectors[-1]!r}"
         )
 
-        self.pause()
+        self._stop_tracers(pausing=False)
 
         # Remove this Collector from the stack, and resume the one underneath (if any).
         self._collectors.pop()
@@ -331,8 +331,21 @@ class Collector:
 
     def pause(self) -> None:
         """Pause tracing, but be prepared to `resume`."""
+        self._stop_tracers(pausing=True)
+
+    def _stop_tracers(self, pausing: bool) -> None:
+        """Stop the tracers, or only pause them if we will `resume`.
+
+        A tracer can only remove itself from its own thread.  A stopped tracer
+        does that the next time it runs, but a paused one has to stay installed
+        so that `resume` can use it again.
+
+        """
         for tracer in self.tracers:
-            tracer.stop()
+            if pausing:
+                tracer.pause()
+            else:
+                tracer.stop()
             stats = tracer.get_stats()
             if stats:
                 print(f"\nCoverage.py {tracer.__class__.__name__} stats:")
@@ -344,7 +357,7 @@ class Collector:
     def resume(self) -> None:
         """Resume tracing after a `pause`."""
         for tracer in self.tracers:
-            tracer.start()
+            tracer.resume()
         if self.core.systrace:
             if self.threading:
                 self.threading.settrace(self._installation_trace)

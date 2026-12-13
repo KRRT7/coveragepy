@@ -114,6 +114,8 @@ class PyTracer(Tracer):
         self.data_stack: list[tuple[TTraceFileData | None, str | None, TLineNo, bool]] = []
         self.thread: threading.Thread | None = None
         self.stopped = False
+        # Paused by another thread: keep tracing, but don't record data.
+        self.paused = False
         self._activity = False
 
         self.in_atexit = False
@@ -273,14 +275,15 @@ class PyTracer(Tracer):
                         return self._cached_bound_method_trace
                 flineno: TLineNo = frame.f_lineno
 
-                if self.trace_arcs:
-                    cast(set_TArc, self.cur_file_data).add((self.last_line, flineno))
-                else:
-                    cast(set_TLineNo, self.cur_file_data).add(flineno)
+                if not self.paused:
+                    if self.trace_arcs:
+                        cast(set_TArc, self.cur_file_data).add((self.last_line, flineno))
+                    else:
+                        cast(set_TLineNo, self.cur_file_data).add(flineno)
                 self.last_line = flineno
 
         elif event == "return":
-            if self.trace_arcs and self.cur_file_data:
+            if self.trace_arcs and self.cur_file_data and not self.paused:
                 # Record an arc leaving the function, but beware that a
                 # "return" event might just mean yielding from a generator.
                 code = frame.f_code.co_code
@@ -380,6 +383,34 @@ class PyTracer(Tracer):
                     + f"{tf!r} != {self._cached_bound_method_trace!r}",
                     slug="trace-changed",
                 )
+
+    def _on_other_thread(self) -> bool:
+        """Is this a different thread than the one we trace?"""
+        return (
+            self.threading is not None
+            and self.thread is not None
+            and self.thread.ident != self.threading.current_thread().ident
+        )
+
+    def pause(self) -> None:
+        """Stop recording data, but be ready to `resume`.
+
+        On our own thread this is `stop`.  Another thread can't remove our
+        trace function, and nothing could put it back after a `resume`, so
+        keep tracing to stay in step with the frames, but record nothing.
+
+        """
+        if self._on_other_thread():
+            self.paused = True
+        else:
+            self.stop()
+
+    def resume(self) -> None:
+        """Start recording data again after `pause`."""
+        if self._on_other_thread():
+            self.paused = False
+        else:
+            self.start()
 
     def activity(self) -> bool:
         """Has there been any activity?"""

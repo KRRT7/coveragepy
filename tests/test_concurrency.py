@@ -721,6 +721,44 @@ def test_nested_coverage_keeps_thread_tracers() -> None:
     assert traces["worker after"] is traces["worker before"]
 
 
+def test_nested_coverage_keeps_measuring_busy_threads() -> None:
+    # Starting a nested Coverage pauses the outer one.  A thread that ran any
+    # code during the pause used to remove its own trace function, and nothing
+    # put it back when the outer Coverage resumed, so the rest of that thread
+    # went unmeasured: https://github.com/coveragepy/coveragepy/issues/2444
+    paused = threading.Event()
+    ran = threading.Event()
+    resumed = threading.Event()
+
+    def during_pause() -> str:  # pragma: nested
+        return "during"
+
+    def after_resume() -> str:  # pragma: nested
+        return "after"
+
+    def worker() -> None:  # pragma: nested
+        paused.wait(10)
+        during_pause()
+        ran.set()
+        resumed.wait(10)
+        after_resume()
+
+    outer = coverage.Coverage(data_file=None, include=[__file__])
+    with outer.collect():
+        t = threading.Thread(target=worker)
+        t.start()
+        inner = coverage.Coverage(data_file=None, include=["no_such_file.py"])
+        with inner.collect():
+            paused.set()
+            ran.wait(10)
+        resumed.set()
+        t.join()
+
+    lines = set(outer.get_data().lines(abs_file(__file__)) or ())
+    assert during_pause.__code__.co_firstlineno + 1 not in lines
+    assert after_resume.__code__.co_firstlineno + 1 in lines
+
+
 def test_thread_safe_save_data(tmp_path: pathlib.Path) -> None:
     # Non-regression test for: https://github.com/coveragepy/coveragepy/issues/581
 

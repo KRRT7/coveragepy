@@ -35,6 +35,8 @@ typedef struct CTracer {
     unsigned long thread_id;
     /* Has the tracer been started? */
     _Atomic BOOL started;
+    /* Paused by another thread: keep tracing, but don't record data. */
+    _Atomic BOOL paused;
     /* Are we tracing arcs, or just lines? */
     BOOL tracing_arcs;
     /* Have we had any activity? */
